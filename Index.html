@@ -182,14 +182,86 @@ async function salvarLote(){
 function limparLote(){$("lotFormCard").classList.add("hidden");$("lotProductId").value="";$("editLotId").value="";}
 async function excluirLote(l){if(!isAdmin()||!confirm("Excluir este lote?"))return;const p=items.find(x=>x.id===l.product_id);const {error}=await db.from("product_lots").delete().eq("id",l.id);if(error){alert(error.message);return;}await logActivity("delete_lot",p,l,{quantity:l.quantity,expiry_date:l.expiry_date});await carregar();}
 async function excluirProduto(id){if(!isAdmin()||!confirm("Excluir produto e seus lotes?"))return;const p=items.find(x=>x.id===id);const {error}=await db.from("products").delete().eq("id",id);if(error){alert(error.message);return;}await logActivity("delete_product",p,null,{name:p?.name});await carregar();}
-async function criarFuncionario(){
- if(!isAdmin())return;const name=$("empName").value.trim(),email=$("empEmail").value.trim(),password=$("empPassword").value,perms=$("empRegister").checked?["view","register"]:["view"];
- if(!name||!email||password.length<8){setMsg("empMsg","Informe nome, e-mail e senha com pelo menos 8 caracteres.");return;}
- setMsg("empMsg","Criando conta...");const {data:{session}}=await db.auth.getSession();
- const {data,error}=await db.functions.invoke("quick-api",{body:{full_name:name,email,password,role:"employee",permissions:perms},headers:{Authorization:`Bearer ${session.access_token}`}});
- if(error||data?.error){setMsg("empMsg","Erro: "+(data?.error||error.message));return;}
- setMsg("empMsg","Funcionário criado. Confirme que a Edge Function gravou role=employee e permissions.");$("empName").value="";$("empEmail").value="";$("empPassword").value="";await carregarFuncionarios();
+
+async function criarFuncionario() {
+  if (!isAdmin()) return;
+
+  const name = $("empName").value.trim();
+  const email = $("empEmail").value.trim().toLowerCase();
+  const password = $("empPassword").value;
+
+  const perms = $("empRegister").checked
+    ? ["view", "register"]
+    : ["view"];
+
+  if (!name || !email || password.length < 8) {
+    setMsg("empMsg", "Informe nome, e-mail e senha com pelo menos 8 caracteres.");
+    return;
+  }
+
+  const btn = document.querySelector(
+    '#page-employees button[onclick="criarFuncionario()"]'
+  );
+
+  btn.disabled = true;
+  setMsg("empMsg", "Criando conta...");
+
+  try {
+    const { data: sessionData, error: sessionError } =
+      await db.auth.getSession();
+
+    if (sessionError) throw sessionError;
+
+    if (!sessionData.session) {
+      throw new Error("Sua sessão expirou. Entre novamente.");
+    }
+
+    const { data, error } = await db.functions.invoke(
+      "create-employee",
+      {
+        body: {
+          full_name: name,
+          email: email,
+          password: password,
+          permissions: perms
+        }
+      }
+    );
+
+    if (error) {
+      let detalhe = error.message;
+
+      if (error.context) {
+        try {
+          const resposta = await error.context.json();
+          detalhe = resposta.error || resposta.message || detalhe;
+        } catch (_) {}
+      }
+
+      throw new Error(detalhe);
+    }
+
+    if (data?.error) {
+      throw new Error(data.error);
+    }
+
+    setMsg("empMsg", "Funcionário criado com sucesso!");
+
+    $("empName").value = "";
+    $("empEmail").value = "";
+    $("empPassword").value = "";
+    $("empRegister").checked = true;
+
+    await carregarFuncionarios();
+
+  } catch (e) {
+    console.error("Erro ao criar funcionário:", e);
+    setMsg("empMsg", "Erro ao criar funcionário: " + e.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
+ 
 async function carregarFuncionarios(){
  const {data,error}=await db.from("profiles").select("id,full_name,role,permissions").order("full_name");
  if(error){$("employeeList").textContent="Erro ao carregar funcionários: "+error.message;return;}
