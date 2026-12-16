@@ -186,7 +186,7 @@ async function criarFuncionario(){
  if(!isAdmin())return;const name=$("empName").value.trim(),email=$("empEmail").value.trim(),password=$("empPassword").value,perms=$("empRegister").checked?["view","register"]:["view"];
  if(!name||!email||password.length<8){setMsg("empMsg","Informe nome, e-mail e senha com pelo menos 8 caracteres.");return;}
  setMsg("empMsg","Criando conta...");const {data:{session}}=await db.auth.getSession();
- const {data,error}=await db.functions.invoke("create-employee",{body:{full_name:name,email,password,role:"employee",permissions:perms},headers:{Authorization:`Bearer ${session.access_token}`}});
+ const {data,error}=await db.functions.invoke("quick-api",{body:{full_name:name,email,password,role:"employee",permissions:perms},headers:{Authorization:`Bearer ${session.access_token}`}});
  if(error||data?.error){setMsg("empMsg","Erro: "+(data?.error||error.message));return;}
  setMsg("empMsg","Funcionário criado. Confirme que a Edge Function gravou role=employee e permissions.");$("empName").value="";$("empEmail").value="";$("empPassword").value="";await carregarFuncionarios();
 }
