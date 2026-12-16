@@ -97,7 +97,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 </main>
 <script>
 const SUPABASE_URL="https://ywrrqoqewxtixzdizlme.supabase.co";
-const SUPABASE_KEY="sb_publishable_OgiINvNwnWLkyvPdlc7ZEQ_UzsDUqYl";
+const SUPABASE_KEY="COLE_AQUI_SUA_CHAVE_PUBLISHABLE_DO_SUPABASE";
 const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=id=>document.getElementById(id);
 let user=null,profile=null,items=[],lots=[],profiles=[];
@@ -186,4 +186,28 @@ async function criarFuncionario(){
  if(!isAdmin())return;const name=$("empName").value.trim(),email=$("empEmail").value.trim(),password=$("empPassword").value,perms=$("empRegister").checked?["view","register"]:["view"];
  if(!name||!email||password.length<8){setMsg("empMsg","Informe nome, e-mail e senha com pelo menos 8 caracteres.");return;}
  setMsg("empMsg","Criando conta...");const {data:{session}}=await db.auth.getSession();
- const {data,error}=await db.functions.invoke("create-employee",{body:{full_name:name,email,password,ro
+ const {data,error}=await db.functions.invoke("create-employee",{body:{full_name:name,email,password,role:"employee",permissions:perms},headers:{Authorization:`Bearer ${session.access_token}`}});
+ if(error||data?.error){setMsg("empMsg","Erro: "+(data?.error||error.message));return;}
+ setMsg("empMsg","Funcionário criado. Confirme que a Edge Function gravou role=employee e permissions.");$("empName").value="";$("empEmail").value="";$("empPassword").value="";await carregarFuncionarios();
+}
+async function carregarFuncionarios(){
+ const {data,error}=await db.from("profiles").select("id,full_name,role,permissions").order("full_name");
+ if(error){$("employeeList").textContent="Erro ao carregar funcionários: "+error.message;return;}
+ profiles=data||[];const employees=profiles.filter(p=>p.role!=="admin");
+ if(!employees.length){$("employeeList").textContent="Nenhum funcionário cadastrado.";return;}
+ $("employeeList").innerHTML="<table><thead><tr><th>Nome</th><th>Permissões</th><th>Login</th></tr></thead><tbody>"+employees.map(p=>`<tr><td>${esc(p.full_name)}</td><td>${esc((p.permissions||["view"]).join(", "))}</td><td>${esc(p.id)}</td></tr>`).join("")+"</tbody></table>";
+}
+async function carregarHistorico(){
+ const {data,error}=await db.from("activity_logs").select("id,user_id,action,product_id,lot_id,details,created_at").order("created_at",{ascending:false}).limit(500);
+ if(error){$("historyList").textContent="Erro ao carregar histórico: "+error.message;return;}
+ const ids=[...new Set((data||[]).map(x=>x.user_id))],names={};if(ids.length){const r=await db.from("profiles").select("id,full_name").in("id",ids);(r.data||[]).forEach(p=>names[p.id]=p.full_name);}
+ const rows=data||[];if(!rows.length){$("historyList").textContent="Ainda não há atividades registradas.";return;}
+ $("historyList").innerHTML="<table><thead><tr><th>Data e hora</th><th>Funcionário</th><th>Ação</th><th>Detalhes</th></tr></thead><tbody>"+rows.map(x=>`<tr><td>${new Date(x.created_at).toLocaleString("pt-BR")}</td><td>${esc(names[x.user_id]||x.user_id)}</td><td>${esc(x.action)}</td><td>${esc(JSON.stringify(x.details||{}))}</td></tr>`).join("")+"</tbody></table>";
+}
+function csvDownload(rows,name){const csv="\uFEFF"+rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");const a=document.createElement("a"),url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8;"}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
+function exportar(){const rows=[["Produto","Código","Categoria","Quantidade do lote","Validade","Situação"]];items.forEach(p=>lots.filter(l=>l.product_id===p.id).forEach(l=>rows.push([p.name,p.product_code,p.category,l.quantity,l.expiry_date,status(l.expiry_date).label])));csvDownload(rows,"relatorio_valida.csv");}
+async function exportarHistorico(){await carregarHistorico();const {data}=await db.from("activity_logs").select("*").order("created_at",{ascending:false}).limit(5000);csvDownload([["Data","Usuário","Ação","Produto","Lote","Detalhes"],...(data||[]).map(x=>[x.created_at,x.user_id,x.action,x.product_id,x.lot_id,JSON.stringify(x.details||{})])],"historico_valida.csv");}
+async function sair(){await db.auth.signOut();location.reload();}
+db.auth.getSession().then(({data,error})=>{if(error)setMsg("loginMsg",error.message);else if(data.session)iniciar(data.session.user);});
+</script>
+</body></html>
