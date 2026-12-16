@@ -1,0 +1,275 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Valida | Controle de Validade</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#f3f5f8;--card:#fff;--text:#172033;--muted:#718096;--primary:#176b52;--red:#dc3545;--orange:#d97706;--green:#16834a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:Arial,sans-serif;color:var(--text)}
+header{background:#124e3d;color:white;padding:20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+header h1{margin:0;font-size:23px}
+main{max-width:1100px;margin:auto;padding:18px}
+.card{background:var(--card);border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 2px 12px #0000000c}
+input,select,button{width:100%;padding:12px;border:1px solid #dce2e8;border-radius:9px;font-size:15px;margin:5px 0}
+button{background:var(--primary);color:white;border:0;font-weight:bold;cursor:pointer}
+button.secondary{background:#e8f1ed;color:#145b43}
+button.danger{background:#dc3545}
+button:disabled{opacity:.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{padding:15px;border-radius:12px;background:#edf5f1}
+.stat strong{display:block;font-size:25px}
+.hidden{display:none!important}
+.muted{color:var(--muted);font-size:13px}
+.product{border:1px solid #e4e8ed;padding:13px;border-radius:12px;margin:10px 0;background:white}
+.product img{width:85px;height:85px;object-fit:cover;border-radius:9px;float:right}
+.tag{display:inline-block;padding:5px 9px;border-radius:20px;font-size:12px;font-weight:bold}
+.expired{background:#ffe4e6;color:#b42332}
+.warning{background:#fff1d6;color:#9a5700}
+.valid{background:#dcfce7;color:#166534}
+#login{max-width:430px;margin:10vh auto}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions button{flex:1;min-width:100px}
+h2{font-size:19px}
+label{font-size:13px;font-weight:bold}
+@media(max-width:550px){.stats{grid-template-columns:1fr 1fr}header{padding:15px}main{padding:10px}}
+</style>
+</head>
+<body>
+<header>
+<h1>📦 VALIDA</h1>
+<button id="logout" class="hidden" style="width:auto;background:#ffffff22" onclick="sair()">Sair</button>
+</header>
+
+<section id="login" class="card">
+<h2>Entrar no sistema</h2>
+<p class="muted">Acesse com seu e-mail e senha.</p>
+<label>E-mail</label>
+<input id="email" type="email" placeholder="Seu e-mail">
+<label>Senha</label>
+<input id="password" type="password" placeholder="Sua senha">
+<button onclick="entrar()">Entrar</button>
+<p id="loginMsg" class="muted"></p>
+</section>
+
+<main id="app" class="hidden">
+<div class="card">
+<h2 id="welcome">Painel</h2>
+<p class="muted">Controle compartilhado de produtos e vencimentos.</p>
+<div class="stats">
+<div class="stat"><strong id="total">0</strong><span>Total</span></div>
+<div class="stat"><strong id="vencidos">0</strong><span>Vencidos</span></div>
+<div class="stat"><strong id="alertas">0</strong><span>Até 7 dias</span></div>
+</div>
+</div>
+
+<div class="card">
+<h2>Consultar produtos</h2>
+<input id="search" placeholder="Pesquisar por nome ou código..." oninput="render()">
+<select id="filter" onchange="render()">
+<option value="all">Todas as situações</option>
+<option value="expired">Vencidos</option>
+<option value="warning">Vencendo em até 7 dias</option>
+<option value="valid">Dentro da validade</option>
+</select>
+<div class="actions">
+<button class="secondary" onclick="carregar()">Atualizar</button>
+<button class="secondary" onclick="exportar()">Exportar Excel (CSV)</button>
+</div>
+</div>
+
+<div id="formCard" class="card">
+<h2 id="formTitle">Cadastrar produto</h2>
+<input type="hidden" id="editId">
+<label>Nome do produto</label>
+<input id="name" placeholder="Ex.: Arroz 5kg">
+<label>Código do produto</label>
+<input id="code" placeholder="Código de barras ou código interno">
+<div class="grid">
+<div><label>Quantidade</label><input id="quantity" type="number" min="0" value="0"></div>
+<div><label>Data de validade</label><input id="expiry" type="date"></div>
+</div>
+<label>Foto do produto (opcional)</label>
+<input id="photo" type="file" accept="image/*" capture="environment">
+<button onclick="salvar()">Salvar produto</button>
+<button class="secondary" onclick="limparForm()">Limpar formulário</button>
+<p id="formMsg" class="muted"></p>
+</div>
+
+<div class="card hidden" id="employeesCard">
+<h2>Funcionários</h2>
+<input id="empName" placeholder="Nome completo">
+<input id="empEmail" type="email" placeholder="E-mail do funcionário">
+<input id="empPassword" type="password" placeholder="Senha (mínimo 8 caracteres)">
+<button onclick="criarFuncionario()">Criar funcionário</button>
+<p id="empMsg" class="muted"></p>
+</div>
+
+<div class="card">
+<h2>Lista de produtos</h2>
+<div id="products"></div>
+</div>
+</main>
+
+<script>
+const SUPABASE_URL = "https://ywrrqoqewxtixzdizlme.supabase.co";
+const SUPABASE_KEY = "sb_publishable_OgiINvNwnWLkyvPdlc7ZEQ_UzsDUqYl";
+const db = supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+let user=null, profile=null, items=[];
+
+function status(p){
+ const today=new Date();today.setHours(0,0,0,0);
+ const d=new Date(p.expiry_date+"T00:00:00");
+ const days=Math.round((d-today)/86400000);
+ if(days<0)return {type:"expired",label:"VENCIDO",days};
+ if(days<=7)return {type:"warning",label:days===0?"VENCE HOJE":`VENCE EM ${days} DIA(S)`,days};
+ return {type:"valid",label:"DENTRO DA VALIDADE",days};
+}
+
+async function entrar(){
+ const msg=document.getElementById("loginMsg");
+ msg.textContent="Verificando...";
+ const {data,error}=await db.auth.signInWithPassword({
+  email:email.value.trim(),password:password.value
+ });
+ if(error){msg.textContent=error.message;return;}
+ await iniciar(data.user);
+}
+
+async function iniciar(u){
+ user=u;
+ const {data,error}=await db.from("profiles").select("*").eq("id",u.id).single();
+ if(error){await db.auth.signOut();alert("Não foi possível carregar seu perfil.");return;}
+ profile=data;
+ login.classList.add("hidden");
+ app.classList.remove("hidden");
+ logout.classList.remove("hidden");
+ welcome.textContent="Olá, "+(profile.full_name||"Funcionário");
+ formCard.classList.toggle("hidden",profile.role!=="admin" && false);
+ employeesCard.classList.toggle("hidden",profile.role!=="admin");
+ await carregar();
+}
+
+async function carregar(){
+ const {data,error}=await db.from("products").select("*").order("expiry_date");
+ if(error){alert("Erro ao carregar produtos: "+error.message);return;}
+ items=data||[];
+ total.textContent=items.length;
+ vencidos.textContent=items.filter(p=>status(p).type==="expired").length;
+ alertas.textContent=items.filter(p=>status(p).type==="warning").length;
+ render();
+}
+
+function render(){
+ const term=search.value.toLowerCase();
+ const f=filter.value;
+ const list=items.filter(p=>{
+  const s=status(p);
+  return (p.name.toLowerCase().includes(term)||(p.product_code||"").toLowerCase().includes(term))&&(f==="all"||f===s.type);
+ });
+ products.innerHTML="";
+ if(!list.length){products.innerHTML='<p class="muted">Nenhum produto encontrado.</p>';return;}
+ list.forEach(p=>{
+  const s=status(p);
+  const div=document.createElement("div");
+  div.className="product";
+  if(p.photo_url){
+   const img=document.createElement("img");img.src=p.photo_url;img.alt=p.name;div.appendChild(img);
+  }
+  const title=document.createElement("strong");title.textContent=p.name;div.appendChild(title);
+  const details=document.createElement("p");
+  details.textContent=`Código: ${p.product_code||"Não informado"} | Quantidade: ${p.quantity} | Validade: ${p.expiry_date.split("-").reverse().join("/")}`;
+  div.appendChild(details);
+  const tag=document.createElement("span");tag.className="tag "+s.type;tag.textContent=s.label;div.appendChild(tag);
+  if(profile.role==="admin"){
+   const actions=document.createElement("div");actions.className="actions";
+   const edit=document.createElement("button");edit.className="secondary";edit.textContent="Editar";edit.onclick=()=>editar(p.id);actions.appendChild(edit);
+   const del=document.createElement("button");del.className="danger";del.textContent="Excluir";del.onclick=()=>excluir(p.id);actions.appendChild(del);
+   div.appendChild(actions);
+  }
+  products.appendChild(div);
+ });
+}
+
+async function salvar(){
+ if(profile.role!=="admin"){alert("Somente o administrador pode cadastrar produtos nesta versão.");return;}
+ const id=editId.value;
+ const nameVal=name.value.trim(), date=expiry.value;
+ if(!nameVal||!date){alert("Preencha o nome e a validade.");return;}
+ let photo_url=null;
+ const file=photo.files[0];
+ if(file){
+  const path=`${user.id}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`;
+  const {error:upError}=await db.storage.from("product-photos").upload(path,file);
+  if(upError){alert("Erro ao enviar foto: "+upError.message);return;}
+  const {data}=db.storage.from("product-photos").getPublicUrl(path);
+  photo_url=data.publicUrl;
+ }
+ const payload={
+  name:nameVal,product_code:code.value.trim(),
+  quantity:Math.max(0,Number(quantity.value)||0),
+  expiry_date:date,updated_at:new Date().toISOString()
+ };
+ if(photo_url)payload.photo_url=photo_url;
+ let result;
+ if(id)result=await db.from("products").update(payload).eq("id",id);
+ else result=await db.from("products").insert({...payload,created_by:user.id});
+ if(result.error){alert("Erro ao salvar: "+result.error.message);return;}
+ alert("Produto salvo!");
+ limparForm();await carregar();
+}
+
+function editar(id){
+ const p=items.find(x=>x.id===id);if(!p)return;
+ editId.value=p.id;name.value=p.name;code.value=p.product_code||"";
+ quantity.value=p.quantity;expiry.value=p.expiry_date;
+ formTitle.textContent="Editar produto";
+ formCard.scrollIntoView({behavior:"smooth"});
+}
+
+async function excluir(id){
+ if(!confirm("Deseja realmente excluir este produto?"))return;
+ const {error}=await db.from("products").delete().eq("id",id);
+ if(error){alert(error.message);return;}
+ await carregar();
+}
+
+function limparForm(){
+ editId.value="";name.value="";code.value="";quantity.value=0;
+ expiry.value="";photo.value="";formTitle.textContent="Cadastrar produto";
+}
+
+async function criarFuncionario(){
+ const msg=empMsg;msg.textContent="Criando...";
+ const {data:{session}}=await db.auth.getSession();
+ const {data,error}=await db.functions.invoke("create-employee",{
+  body:{full_name:empName.value.trim(),email:empEmail.value.trim(),password:empPassword.value},
+  headers:{Authorization:`Bearer ${session.access_token}`}
+ });
+ if(error){msg.textContent="Erro: "+error.message;return;}
+ if(data?.error){msg.textContent="Erro: "+data.error;return;}
+ msg.textContent="Funcionário criado com sucesso!";
+ empName.value="";empEmail.value="";empPassword.value="";
+}
+
+function exportar(){
+ const rows=[["Nome","Código","Quantidade","Validade","Situação"]];
+ items.forEach(p=>rows.push([p.name,p.product_code||"",p.quantity,p.expiry_date,status(p).label]));
+ const csv="\uFEFF"+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\r\n");
+ const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");a.href=url;a.download="relatorio_valida.csv";a.click();
+ URL.revokeObjectURL(url);
+}
+
+async function sair(){await db.auth.signOut();location.reload();}
+db.auth.getSession().then(async({data})=>{if(data.session)await iniciar(data.session.user);});
+</script>
+</body>
+  </html>
+  
