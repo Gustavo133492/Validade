@@ -184,18 +184,23 @@ async function excluirLote(l){if(!isAdmin()||!confirm("Excluir este lote?"))retu
 async function excluirProduto(id){if(!isAdmin()||!confirm("Excluir produto e seus lotes?"))return;const p=items.find(x=>x.id===id);const {error}=await db.from("products").delete().eq("id",id);if(error){alert(error.message);return;}await logActivity("delete_product",p,null,{name:p?.name});await carregar();}
 
 
+
 async function criarFuncionario() {
   if (!isAdmin()) return;
 
   const name = $("empName").value.trim();
   const email = $("empEmail").value.trim().toLowerCase();
   const password = $("empPassword").value;
+
   const perms = $("empRegister").checked
     ? ["view", "register"]
     : ["view"];
 
   if (!name || !email || password.length < 8) {
-    setMsg("empMsg", "Informe nome, e-mail e senha com pelo menos 8 caracteres.");
+    setMsg(
+      "empMsg",
+      "Informe nome, e-mail e senha com pelo menos 8 caracteres."
+    );
     return;
   }
 
@@ -204,7 +209,8 @@ async function criarFuncionario() {
   );
 
   try {
-    btn.disabled = true;
+    if (btn) btn.disabled = true;
+
     setMsg("empMsg", "Criando funcionário...");
 
     const { data: sessionData, error: sessionError } =
@@ -212,10 +218,12 @@ async function criarFuncionario() {
 
     if (sessionError) throw sessionError;
 
-    const accessToken = sessionData.session?.access_token;
+    const session = sessionData.session;
 
-    if (!accessToken) {
-      throw new Error("Sua sessão expirou. Saia e entre novamente.");
+    if (!session?.access_token) {
+      throw new Error(
+        "Sessão expirada. Saia e entre novamente como administrador."
+      );
     }
 
     const { data, error } = await db.functions.invoke(
@@ -223,42 +231,52 @@ async function criarFuncionario() {
       {
         body: {
           full_name: name,
-          email,
-          password,
+          email: email,
+          password: password,
           permissions: perms
         },
         headers: {
-          Authorization: `Bearer ${accessToken}`
+          Authorization: `Bearer ${session.access_token}`
         }
       }
     );
 
     if (error) {
-      let detail = error.message;
+      console.error("Erro Edge Function:", error);
+
+      let details = "";
+
       try {
-        const response = error.context;
-        if (response && typeof response.json === "function") {
-          const result = await response.json();
-          detail = result.message || result.error || detail;
-        }
+        details = await error.context?.text();
       } catch (_) {}
-      throw new Error(detail);
+
+      throw new Error(
+        details || error.message || "Erro ao chamar a Edge Function."
+      );
     }
 
+    console.log("Funcionário criado:", data);
+
     setMsg("empMsg", "Funcionário criado com sucesso!");
+
     $("empName").value = "";
     $("empEmail").value = "";
     $("empPassword").value = "";
-    $("empRegister").checked = true;
-
-    await carregarFuncionarios();
+    $("empRegister").checked = false;
 
   } catch (error) {
-    setMsg("empMsg", "Erro: " + error.message);
+    console.error("Erro ao criar funcionário:", error);
+
+    setMsg(
+      "empMsg",
+      "Erro: " + (error.message || "Não foi possível criar funcionário.")
+    );
+
   } finally {
     if (btn) btn.disabled = false;
   }
 }
+ 
  
  
 async function carregarFuncionarios(){
