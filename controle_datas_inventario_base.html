@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle de Datas e Inventário</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#f3f5f8;--card:#fff;--text:#172033;--muted:#718096;--primary:#176b52;--red:#dc3545;--line:#e2e8f0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Arial,sans-serif;color:var(--text)}
+header{background:#124e3d;color:white;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+header h1{margin:0;font-size:23px}main{max-width:1150px;margin:auto;padding:15px}
+.card{background:#fff;border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 2px 12px #0000000c}
+input,select,button{width:100%;padding:12px;border:1px solid #dce2e8;border-radius:9px;font-size:15px;margin:5px 0}
+button{background:var(--primary);color:white;border:0;font-weight:bold;cursor:pointer}button.secondary{background:#e8f1ed;color:#145b43}button.danger{background:#dc3545;color:white}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.stat{padding:13px;border-radius:11px;background:#edf5f1}.stat strong{display:block;font-size:24px}
+.hidden{display:none!important}.muted{color:var(--muted);font-size:13px}label{font-size:13px;font-weight:bold;display:block;margin-top:7px}
+.actions,.tabs{display:flex;gap:8px;flex-wrap:wrap}.actions button,.tabs button{flex:1;min-width:110px}
+.tabs button.active{background:#124e3d;color:white}.product{border:1px solid var(--line);padding:13px;border-radius:12px;margin:10px 0;background:#fff;overflow:hidden}
+.product img{width:82px;height:82px;object-fit:cover;border-radius:9px;float:right;margin-left:10px}
+.lot{border-top:1px solid var(--line);padding:9px 0;margin-top:8px;clear:both}.tag{display:inline-block;padding:5px 9px;border-radius:20px;font-size:12px;font-weight:bold;margin:4px}
+.expired{background:#ffe4e6;color:#b42332}.warning{background:#fff1d6;color:#9a5700}.valid{background:#dcfce7;color:#166534}
+#login{max-width:430px;margin:10vh auto}.mutedline{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:top}
+.tablewrap{overflow-x:auto}.hint{background:#fff8e6;padding:10px;border-radius:9px;font-size:13px}
+@media(max-width:650px){main{padding:9px}.card{padding:12px}.stats{grid-template-columns:1fr 1fr}header{padding:13px}table{min-width:600px}}
+</style>
+</head>
+<body>
+<header><h1>📦 Controle de Datas e Inventário</h1><button id="logout" class="hidden" style="width:auto;background:#ffffff22" onclick="sair()">Sair</button></header>
+<section id="login" class="card">
+<h2>Entrar no sistema</h2><p class="muted">Acesse com seu e-mail e senha.</p>
+<label>E-mail</label><input id="email" type="email" autocomplete="username" placeholder="Seu e-mail">
+<label>Senha</label><input id="password" type="password" autocomplete="current-password" placeholder="Sua senha">
+<button id="loginBtn" onclick="entrar()">Entrar</button><p id="loginMsg" class="muted"></p>
+</section>
+<main id="app" class="hidden">
+<section class="card">
+<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 id="welcome">Painel</h2><span id="roleLabel" class="muted"></span></div>
+<div class="stats">
+<div class="stat"><strong id="totalProducts">0</strong>Produtos</div><div class="stat"><strong id="totalUnits">0</strong>Unidades</div>
+<div class="stat"><strong id="expiredCount">0</strong>Lotes vencidos</div><div class="stat"><strong id="alertCount">0</strong>Até 7 dias</div>
+</div>
+</section>
+<nav class="card tabs" id="adminTabs">
+<button class="active" data-page="inventory" onclick="showPage('inventory')">Produtos e validades</button>
+<button data-page="employees" onclick="showPage('employees')">Funcionários</button>
+<button data-page="history" onclick="showPage('history')">Histórico completo</button>
+</nav>
+<nav class="card tabs hidden" id="employeeTabs"><button class="active" data-page="inventory" onclick="showPage('inventory')">Produtos e validades</button></nav>
+
+<section id="page-inventory">
+<div class="card">
+<h2>Consultar produtos</h2><input id="search" placeholder="Pesquisar por nome ou código..." oninput="render()">
+<div class="grid">
+<select id="filterStatus" onchange="render()"><option value="all">Todas as situações</option><option value="expired">Vencidos</option><option value="warning">Vencendo em até 7 dias</option><option value="valid">Dentro da validade</option></select>
+<select id="filterCategory" onchange="render()"><option value="all">Todas as categorias</option></select>
+</div>
+<div class="actions"><button class="secondary" onclick="carregar()">Atualizar</button><button class="secondary" onclick="exportar()">Exportar CSV para Excel</button></div>
+</div>
+<section class="card hidden" id="productFormCard">
+<h2 id="productFormTitle">Cadastrar produto</h2><input type="hidden" id="editProductId">
+<label>Nome do produto</label><input id="productName" placeholder="Ex.: Arroz 5 kg">
+<label>Código do produto</label><input id="productCode" placeholder="Código de barras ou interno">
+<label>Categoria</label><select id="category"><option>Bebidas</option><option>Mercearia</option><option>Laticínios</option><option>Frios</option><option>Limpeza</option><option>Higiene</option><option>Congelados</option><option>Hortifruti</option><option>Padaria</option><option>Outros</option></select>
+<label>Foto do produto (opcional)</label><input id="productPhoto" type="file" accept="image/*" capture="environment">
+<div class="actions"><button onclick="salvarProduto()">Salvar produto</button><button class="secondary" onclick="limparProduto()">Limpar</button></div><p id="formMsg" class="muted"></p>
+</section>
+<section class="card hidden" id="lotFormCard">
+<h2 id="lotFormTitle">Adicionar lote</h2><input type="hidden" id="lotProductId"><input type="hidden" id="editLotId">
+<p id="lotProductLabel" class="muted"></p>
+<div class="grid"><div><label>Quantidade</label><input id="lotQuantity" type="number" min="0" step="1" value="0"></div><div><label>Data de validade</label><input id="lotExpiry" type="date"></div></div>
+<div class="actions"><button onclick="salvarLote()">Salvar lote</button><button class="secondary" onclick="limparLote()">Cancelar</button></div><p id="lotMsg" class="muted"></p>
+</section>
+<div class="card"><h2>Produtos e lotes</h2><div id="products"></div></div>
+</section>
+
+<section id="page-employees" class="hidden">
+<div class="card"><h2>Gerenciar funcionários</h2>
+<p class="muted">Crie acessos individuais. Todo funcionário recebe consulta; cadastro é concedido conforme a opção marcada.</p>
+<label>Nome completo</label><input id="empName" placeholder="Nome do funcionário">
+<label>E-mail</label><input id="empEmail" type="email" placeholder="email@exemplo.com">
+<label>Senha inicial (mínimo 8 caracteres)</label><input id="empPassword" type="password" placeholder="Senha inicial">
+<label style="display:flex;align-items:center;gap:8px"><input id="empRegister" type="checkbox" checked style="width:auto;margin:0"> Permitir cadastrar produtos e lotes (register)</label>
+<button id="createEmployeeBtn" onclick="criarFuncionario()">Criar login de funcionário</button><p id="empMsg" class="muted"></p>
+<div class="mutedline"><h3>Funcionários cadastrados</h3><div id="employeeList" class="tablewrap"></div></div>
+<p class="hint">A criação de contas chama a Edge Function segura <b>create-employee</b> por POST, usando a sessão atual do administrador. A chave administrativa fica somente nos Secrets do Supabase.</p>
+</div>
+</section>
+
+<section id="page-history" class="hidden">
+<div class="card"><h2>Histórico completo</h2><p class="muted">Consultas e alterações registradas pelo sistema.</p>
+<div class="actions"><button class="secondary" onclick="carregarHistorico()">Atualizar histórico</button><button class="secondary" onclick="exportarHistorico()">Exportar histórico CSV</button></div>
+<div id="historyList" class="tablewrap"></div>
+</div>
+</section>
+</main>
+<script>
+const SUPABASE_URL="https://ywrrqoqewxtixzdizlme.supabase.co";
+const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3cnJxb2Fld3h0aXh6ZGl6bWUiLCJyb2xlIjoiYW5vbiIsImlhdCI6MTc5NzM4NTY2NywiZXhwIjoyMTEyOTYxNjY3fQ.zzgZsDUN3WPiRWAjL2XMkWYL4fO4Y36nBJXKXDcLQ2Q";
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=id=>document.getElementById(id);
+let user=null,profile=null,items=[],lots=[],profiles=[];
+const isAdmin=()=>profile?.role==="admin";
+const permissions=()=>Array.isArray(profile?.permissions)?profile.permissions:[];
+const canView=()=>isAdmin()||permissions().includes("view");
+const canRegister=()=>isAdmin()||permissions().includes("register");
+function setMsg(id,t){$(id).textContent=t;}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function dateBR(d){return d?d.split("-").reverse().join("/"):"—";}
+function status(date){if(!date)return{type:"valid",label:"Sem validade"};const now=new Date();now.setHours(0,0,0,0);const d=new Date(date+"T00:00:00");const days=Math.round((d-now)/86400000);if(days<0)return{type:"expired",label:"VENCIDO"};if(days<=7)return{type:"warning",label:days===0?"VENCE HOJE":`VENCE EM ${days} DIA(S)`};return{type:"valid",label:"DENTRO DA VALIDADE"};}
+async function entrar(){setMsg("loginMsg","Verificando...");$("loginBtn").disabled=true;const {data,error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});$("loginBtn").disabled=false;if(error){setMsg("loginMsg",error.message);return;}await iniciar(data.user);}
+async function iniciar(u){
+ user=u;const {data,error}=await db.from("profiles").select("*").eq("id",u.id).single();
+ if(error||!data){await db.auth.signOut();setMsg("loginMsg","Não foi possível carregar o perfil: "+(error?.message||"perfil não encontrado"));return;}
+ profile=data;$("login").classList.add("hidden");$("app").classList.remove("hidden");$("logout").classList.remove("hidden");
+ $("welcome").textContent="Olá, "+(profile.full_name||"Usuário");$("roleLabel").textContent=isAdmin()?"ADMINISTRADOR · ACESSO TOTAL":"FUNCIONÁRIO";
+ $("adminTabs").classList.toggle("hidden",!isAdmin());$("employeeTabs").classList.toggle("hidden",isAdmin());
+ $("productFormCard").classList.toggle("hidden",!canRegister());$("lotFormCard").classList.add("hidden");
+ await carregar();showPage("inventory");
+}
+function showPage(page){
+ ["inventory","employees","history"].forEach(p=>$("page-"+p).classList.toggle("hidden",p!==page));
+ document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
+ if(page==="employees"&&isAdmin())carregarFuncionarios();
+ if(page==="history"&&isAdmin())carregarHistorico();
+}
+async function carregar(){
+ const [pr,lr]=await Promise.all([db.from("products").select("*").order("name"),db.from("product_lots").select("*").order("expiry_date")]);
+ if(pr.error){alert("Erro ao carregar produtos: "+pr.error.message);return;}if(lr.error){alert("Erro ao carregar lotes: "+lr.error.message);return;}
+ items=pr.data||[];lots=lr.data||[];$("totalProducts").textContent=items.length;$("totalUnits").textContent=lots.reduce((s,l)=>s+(+l.quantity||0),0);
+ $("expiredCount").textContent=lots.filter(l=>status(l.expiry_date).type==="expired").length;$("alertCount").textContent=lots.filter(l=>status(l.expiry_date).type==="warning").length;
+ const cats=[...new Set(["Bebidas","Mercearia","Laticínios","Frios","Limpeza","Higiene","Congelados","Hortifruti","Padaria","Outros",...items.map(p=>p.category||"Outros")])],old=$("filterCategory").value;
+ $("filterCategory").innerHTML='<option value="all">Todas as categorias</option>'+cats.map(c=>`<option>${esc(c)}</option>`).join("");$("filterCategory").value=cats.includes(old)?old:"all";render();
+}
+function render(){
+ const term=$("search").value.toLowerCase(),fs=$("filterStatus").value,fc=$("filterCategory").value,host=$("products");host.innerHTML="";
+ const list=items.filter(p=>(String(p.name||"").toLowerCase().includes(term)||String(p.code||"").toLowerCase().includes(term))&&(fc==="all"||(p.category||"Outros")===fc));
+ list.forEach(p=>{
+  const pl=lots.filter(l=>l.product_id===p.id),visible=pl.filter(l=>fs==="all"||status(l.expiry_date).type===fs);if(fs!=="all"&&!visible.length)return;
+  const div=document.createElement("article");div.className="product";const photo=p.fotos_url||p.photo_url;
+  if(photo){const im=document.createElement("img");im.src=photo;im.alt=p.name||"Foto do produto";im.onerror=()=>im.remove();div.appendChild(im);}
+  const h=document.createElement("strong");h.textContent=p.name||"Produto";div.appendChild(h);
+  const info=document.createElement("p");info.className="muted";info.textContent=`Código: ${p.code||"—"} · Categoria: ${p.category||"Outros"} · Total: ${pl.reduce((s,l)=>s+(+l.quantity||0),0)} unidade(s)`;div.appendChild(info);
+  visible.forEach(l=>{const row=document.createElement("div");row.className="lot";const t=document.createElement("div");t.textContent=`Lote · ${l.quantity} unidade(s) · Validade: ${dateBR(l.expiry_date)}`;row.appendChild(t);const tag=document.createElement("span");tag.className="tag "+status(l.expiry_date).type;tag.textContent=status(l.expiry_date).label;row.appendChild(tag);
+   const details=document.createElement("button");details.className="secondary";details.textContent="Abrir detalhes / registrar consulta";details.onclick=()=>registrarConsulta(p,l);row.appendChild(details);
+   if(isAdmin()){const a=document.createElement("div");a.className="actions";const e=document.createElement("button");e.className="secondary";e.textContent="Editar lote";e.onclick=()=>editarLote(p,l);a.appendChild(e);const d=document.createElement("button");d.className="danger";d.textContent="Excluir lote";d.onclick=()=>excluirLote(l);a.appendChild(d);row.appendChild(a);}
+   div.appendChild(row);
+  });
+  if(!pl.length){const n=document.createElement("p");n.className="muted";n.textContent="Nenhum lote cadastrado.";div.appendChild(n);}
+  if(canRegister()){const a=document.createElement("div");a.className="actions";const add=document.createElement("button");add.textContent="Adicionar lote";add.onclick=()=>abrirLote(p);a.appendChild(add);
+   if(isAdmin()){const e=document.createElement("button");e.className="secondary";e.textContent="Editar produto";e.onclick=()=>editarProduto(p);a.appendChild(e);const d=document.createElement("button");d.className="danger";d.textContent="Excluir produto";d.onclick=()=>excluirProduto(p.id);a.appendChild(d);}div.appendChild(a);}
+  host.appendChild(div);
+ });if(!host.children.length)host.innerHTML='<p class="muted">Nenhum produto encontrado.</p>';
+}
+async function logActivity(action,p=null,l=null,details={}){
+ const {error}=await db.from("activity_logs").insert({user_id:user.id,action,product_id:p?.id||null,lot_id:l?.id||null,details});
+ if(error)console.warn("Falha ao registrar atividade:",error.message);
+}
+async function registrarConsulta(p,l){await logActivity("view_lot",p,l,{product_name:p.name,expiry_date:l.expiry_date,quantity:l.quantity});alert(`${p.name}\nQuantidade: ${l.quantity}\nValidade: ${dateBR(l.expiry_date)}\nSituação: ${status(l.expiry_date).label}`);}
+async function uploadFoto(){const f=$("productPhoto").files[0];if(!f)return null;const path=`${user.id}/${Date.now()}-${f.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`;const {error}=await db.storage.from("product-photos").upload(path,f);if(error)throw error;return db.storage.from("product-photos").getPublicUrl(path).data.publicUrl;}
+async function salvarProduto(){
+ if(!canRegister())return alert("Você não tem permissão para cadastrar.");
+ const id=$("editProductId").value;if(id&&!isAdmin())return alert("Somente administrador pode editar produtos.");
+ const name=$("productName").value.trim();if(!name)return alert("Informe o nome.");
+ setMsg("formMsg","Salvando...");
+ try{const foto=await uploadFoto(),payload={name,code:$("productCode").value.trim(),category:$("category").value,updated_at:new Date().toISOString()};if(foto)payload.fotos_url=foto;
+ let res;if(id)res=await db.from("products").update(payload).eq("id",id);else res=await db.from("products").insert({...payload,created_by:user.id,quantity:0,expiry_date:"2099-12-31"});
+ if(res.error)throw res.error;await logActivity(id?"update_product":"create_product",id?items.find(x=>x.id===id):null,null,{name});setMsg("formMsg","Produto salvo.");limparProduto();await carregar();
+ }catch(e){setMsg("formMsg","Erro: "+e.message);}
+}
+function editarProduto(p){if(!isAdmin())return;$("editProductId").value=p.id;$("productName").value=p.name||"";$("productCode").value=p.code||"";$("category").value=p.category||"Outros";$("productFormTitle").textContent="Editar produto";$("productFormCard").scrollIntoView({behavior:"smooth"});}
+function limparProduto(){$("editProductId").value="";$("productName").value="";$("productCode").value="";$("category").value="Bebidas";$("productPhoto").value="";$("productFormTitle").textContent="Cadastrar produto";}
+function abrirLote(p){if(!canRegister())return;$("lotProductId").value=p.id;$("editLotId").value="";$("lotQuantity").value=0;$("lotExpiry").value="";$("lotProductLabel").textContent="Produto: "+p.name;$("lotFormTitle").textContent="Adicionar lote";$("lotFormCard").classList.remove("hidden");$("lotFormCard").scrollIntoView({behavior:"smooth"});}
+function editarLote(p,l){if(!isAdmin())return;$("lotProductId").value=p.id;$("editLotId").value=l.id;$("lotQuantity").value=l.quantity;$("lotExpiry").value=l.expiry_date;$("lotProductLabel").textContent="Produto: "+p.name;$("lotFormTitle").textContent="Editar lote";$("lotFormCard").classList.remove("hidden");$("lotFormCard").scrollIntoView({behavior:"smooth"});}
+async function salvarLote(){
+ if(!canRegister())return alert("Você não tem permissão para cadastrar lotes.");const id=$("editLotId").value;if(id&&!isAdmin())return alert("Somente administrador pode editar lotes.");
+ const pid=$("lotProductId").value,q=Number($("lotQuantity").value),date=$("lotExpiry").value;if(!pid||!date||!Number.isInteger(q)||q<0)return alert("Preencha quantidade e validade corretamente.");
+ const payload={product_id:pid,quantity:q,expiry_date:date,updated_at:new Date().toISOString()};let res=id?await db.from("product_lots").update(payload).eq("id",id):await db.from("product_lots").insert({...payload,created_by:user.id});
+ if(res.error){setMsg("lotMsg","Erro: "+res.error.message);return;}const p=items.find(x=>x.id===pid);await logActivity(id?"update_lot":"create_lot",p,id?lots.find(x=>x.id===id):null,{quantity:q,expiry_date:date});limparLote();await carregar();
+}
+function limparLote(){$("lotFormCard").classList.add("hidden");$("lotProductId").value="";$("editLotId").value="";}
+async function excluirLote(l){if(!isAdmin()||!confirm("Excluir este lote?"))return;const p=items.find(x=>x.id===l.product_id);const {error}=await db.from("product_lots").delete().eq("id",l.id);if(error){alert(error.message);return;}await logActivity("delete_lot",p,l,{quantity:l.quantity,expiry_date:l.expiry_date});await carregar();}
+async function excluirProduto(id){if(!isAdmin()||!confirm("Excluir produto e seus lotes?"))return;const p=items.find(x=>x.id===id);const {error}=await db.from("products").delete().eq("id",id);if(error){alert(error.message);return;}await logActivity("delete_product",p,null,{name:p?.name});await carregar();}
+async function criarFuncionario(){
+ const btn=$("createEmployeeBtn");
+ if(!isAdmin()){
+  setMsg("empMsg","Apenas o administrador pode criar funcionários.");
+  return;
+ }
+ const name=$("empName").value.trim();
+ const email=$("empEmail").value.trim().toLowerCase();
+ const password=$("empPassword").value;
+ const perms=$("empRegister").checked?["view","register"]:["view"];
+
+ if(!name||!email||password.length<8){
+  setMsg("empMsg","Informe nome, e-mail e senha com pelo menos 8 caracteres.");
+  return;
+ }
+
+ btn.disabled=true;
+ setMsg("empMsg","Verificando sessão...");
+ try{
+  const {data:sessionData,error:sessionError}=await db.auth.getSession();
+  if(sessionError)throw new Error("Não foi possível verificar o login: "+sessionError.message);
+  const session=sessionData?.session;
+  if(!session?.access_token){
+   throw new Error("Sua sessão expirou. Saia do sistema e entre novamente como administrador.");
+  }
+
+  setMsg("empMsg","Criando login do funcionário...");
+  // functions.invoke envia POST; Authorization recebe o token atual do administrador.
+  const {data,error}=await db.functions.invoke("create-employee",{
+   method:"POST",
+   body:{full_name:name,email,password,permissions:perms},
+   headers:{Authorization:"Bearer "+session.access_token}
+  });
+
+  if(error){
+   let detail=error.message||"Falha ao chamar create-employee.";
+   if(error.context){
+    try{
+     const response=error.context;
+     const payload=typeof response.clone==="function"?await response.clone().json():null;
+     if(payload?.error)detail=payload.error+(payload.details?" — "+payload.details:"");
+     else if(payload?.message)detail=payload.message;
+    }catch(_){ }
+   }
+   throw new Error(detail);
+  }
+  if(!data?.success){
+   throw new Error(data?.error||data?.message||"A função não confirmou a criação do funcionário.");
+  }
+
+  setMsg("empMsg","Funcionário criado com sucesso!");
+  $("empName").value="";
+  $("empEmail").value="";
+  $("empPassword").value="";
+  $("empRegister").checked=true;
+  await carregarFuncionarios();
+ }catch(e){
+  console.error("Erro ao criar funcionário:",e);
+  setMsg("empMsg","Erro ao criar funcionário: "+(e?.message||String(e)));
+ }finally{
+  btn.disabled=false;
+ }
+}
+async function carregarFuncionarios(){
+ const {data,error}=await db.from("profiles").select("id,full_name,role,permissions").order("full_name");
+ if(error){$("employeeList").textContent="Erro ao carregar funcionários: "+error.message;return;}
+ profiles=data||[];const employees=profiles.filter(p=>p.role!=="admin");
+ if(!employees.length){$("employeeList").textContent="Nenhum funcionário cadastrado.";return;}
+ $("employeeList").innerHTML="<table><thead><tr><th>Nome</th><th>Permissões</th><th>Login</th></tr></thead><tbody>"+employees.map(p=>`<tr><td>${esc(p.full_name)}</td><td>${esc((p.permissions||["view"]).join(", "))}</td><td>${esc(p.id)}</td></tr>`).join("")+"</tbody></table>";
+}
+async function carregarHistorico(){
+ const {data,error}=await db.from("activity_logs").select("id,user_id,action,product_id,lot_id,details,created_at").order("created_at",{ascending:false}).limit(500);
+ if(error){$("historyList").textContent="Erro ao carregar histórico: "+error.message;return;}
+ const ids=[...new Set((data||[]).map(x=>x.user_id))],names={};if(ids.length){const r=await db.from("profiles").select("id,full_name").in("id",ids);(r.data||[]).forEach(p=>names[p.id]=p.full_name);}
+ const rows=data||[];if(!rows.length){$("historyList").textContent="Ainda não há atividades registradas.";return;}
+ $("historyList").innerHTML="<table><thead><tr><th>Data e hora</th><th>Funcionário</th><th>Ação</th><th>Detalhes</th></tr></thead><tbody>"+rows.map(x=>`<tr><td>${new Date(x.created_at).toLocaleString("pt-BR")}</td><td>${esc(names[x.user_id]||x.user_id)}</td><td>${esc(x.action)}</td><td>${esc(JSON.stringify(x.details||{}))}</td></tr>`).join("")+"</tbody></table>";
+}
+function csvDownload(rows,name){const csv="\uFEFF"+rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");const a=document.createElement("a"),url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8;"}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
+function exportar(){const rows=[["Produto","Código","Categoria","Quantidade do lote","Validade","Situação"]];items.forEach(p=>lots.filter(l=>l.product_id===p.id).forEach(l=>rows.push([p.name,p.code,p.category,l.quantity,l.expiry_date,status(l.expiry_date).label])));csvDownload(rows,"relatorio_controle_datas.csv");}
+async function exportarHistorico(){await carregarHistorico();const {data}=await db.from("activity_logs").select("*").order("created_at",{ascending:false}).limit(5000);csvDownload([["Data","Usuário","Ação","Produto","Lote","Detalhes"],...(data||[]).map(x=>[x.created_at,x.user_id,x.action,x.product_id,x.lot_id,JSON.stringify(x.details||{})])],"historico_valida.csv");}
+async function sair(){await db.auth.signOut();location.reload();}
+db.auth.getSession().then(({data,error})=>{if(error)setMsg("loginMsg",error.message);else if(data.session)iniciar(data.session.user);});
+</script>
+</body></html>
